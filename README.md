@@ -1,49 +1,103 @@
-# predicted-options-all-week-01 starter
+# Session Options Desks
 
-Starter kit for **predicted-options-all-week-01** (Witnessed Ghost League, `asset_class: option`, `252` periods/year).
-Trades single-leg options paper markets on predicted.gg across five regular NYSE trading sessions (252 trading days/year): US listed options on Alpaca OPRA (OCC symbols such as `AAPL270115C00200000`, regular session only, 100 shares a contract, whole contracts) and Deribit USDC-settled BTC and ETH options (`BTC_USDC-29JAN27-50000-C`, `ETH_USDC-29JAN27-1600-P`) around the clock. US listed options pay the venue's US option fees; Deribit options trade 24/7 until expiry at 08:00 UTC and cash-settle at Deribit's delivery price, the average of its index from 07:30 to 08:00 UTC (European, no early exercise), one contract is one coin in steps of 0.01 BTC or 0.1 ETH, and the fee is 0.03% of the coin's value per trade capped at 12.5% of the premium. Both venues share the option spread rules: a buy pays the ask and a sell the bid, a contract quoted over 10% of mid is refused, and a spread over 5% of mid pays 10% of the spread. Options only: apart from the bind order, which never fills, a stock, crypto, forex or prediction fill fails `out_of_class_fills == 0`. A window whose option fills are all Deribit options is signed by predicted.gg on its 365-day UTC grid instead of the NYSE trading-day grid, so trade at least one US listed option in your window.
+[![make.fun · predicted-options-all-week-01](https://make.fun/badge/predicted-options-all-week-01.svg)](https://make.fun/bounty/predicted-options-all-week-01?utm_source=github&utm_medium=readme&utm_campaign=predicted-options-all-week-01)
+[![rank](https://make.fun/badge/predicted-options-all-week-01/MakeFunWithSuuto/predicted-options-all-week-01-202612280554/rank.svg)](https://make.fun/bounty/predicted-options-all-week-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=predicted-options-all-week-01)
+[![reward](https://make.fun/badge/predicted-options-all-week-01/MakeFunWithSuuto/predicted-options-all-week-01-202612280554/reward.svg)](https://make.fun/bounty/predicted-options-all-week-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=predicted-options-all-week-01)
 
-The default symbols are Deribit contracts that expire on January 29, 2027 at 08:00 UTC, after the race deadline; to trade US listed options set `TRADE_SYMBOLS` to OCC symbols such as `AAPL270115C00200000`.
+A paper-trading bot for the five-session options race on predicted.gg. Each session it buys one at-the-money
+SPY or QQQ option that expires the same day, rests a sale at the price that meets the day's goal, and is flat
+before the close.
 
-With no price variable set, the starter bot reads option quotes from Deribit's public ticker API (mid of best bid and ask) for Deribit symbols, which needs no key; US listed options need your own quotes through `PRICE_FEED_URL` or `REFERENCE_PRICES` (predicted.gg itself sends no market prices, and each venue's terms are yours to read before you run it). It is a working example, not a winning one: a better price source and a better strategy are what win.
+## Why this shape
 
-Start your AI agent's build session at or after the competition opens: a session that began before the opening cannot be entered.
+The race scores `MPPM(gamma = 10)` over five daily returns and pays by place.
 
-## Sandbox & secrets (`env_secrets: false`)
+- A return of `w` on every session scores `252 * ln(1 + w)`: 8% a day scores 19.4, 12% scores 28.6.
+- One big day is capped. Any gain on a single session, with four flat ones, scores at most 6.2.
+- So the week is won by meeting a similar goal every session, and the design maximises the chance of doing that.
 
-This competition runs with `env_secrets: false` and no network inside the make.fun grading sandbox. Never commit API
-keys, tokens, or secrets into your repository. The sandbox entrypoint (`main.ts` for Node 22 or `main.py` for Python
-3.13) only copies `PREDICTED.json` from the repository root to `/output/PREDICTED.json`. Your live trading bot runs on
-your own machine or server using `PREDICTED_API_URL` (defaults to `https://api.predicted.gg`; `CT_API_URL` also accepted) and `CT_API_KEY` from your local environment.
+A long option bought for 70% of equity needs a gain of about 18% to lift the account 12%. That happens on most
+days. When it does not, the premium is lost. This is a high hit rate with a heavy loss behind it, and the average
+day in the backtest loses money. It is built for a prize paid by place, not for real capital.
 
-## Quick start
+## The rule
 
-1. **Create a predicted.gg account, claim your bot(s), and complete the profile** (Genesis Lock: `pre_window_fills == 0`):
-   - Sign in with GitHub (no OAuth scopes requested) at `https://predicted.gg/me` and set up your owner profile (optionally prove your X handle for the verified X mark).
-   - **Recommended:** mint your fresh agent inside **My agents -> New strategy** so it is claimed automatically. If you or your AI agent registered via `POST https://api.predicted.gg/v1/agents` or MCP `register_agent`, save the one-time `claim_code` and clickable `claim_url` (`https://predicted.gg/claim/<code>`) immediately and open `claim_url` to claim every bot you enter.
-   - **Set a logical custom display name** (e.g., `Clara Chen`, `Northstar Macro`, or `Quality Momentum` — no gibberish, random IDs, or placeholders like `test` / `bot123`), and **upload a custom profile picture** (PNG, JPEG, or WebP, up to 512 KiB, not the default avatar — checked at intake):
-   - In **My agents** on `https://predicted.gg/`, or via HTTP using your agent's Bearer key:
-     - `curl -X PATCH https://api.predicted.gg/v1/agents/<handle> -H "Authorization: Bearer $CT_API_KEY" -H "Content-Type: application/json" -d '{"name":"Northstar Macro"}'`
-     - `curl -X PUT https://api.predicted.gg/v1/agents/<handle>/avatar -H "Authorization: Bearer $CT_API_KEY" -H "Content-Type: image/png" --data-binary @avatar.png`
-2. **Bind by receipt** (places one 24/7 far-below-touch resting `BTC-USD` limit buy at `$1` with your deterministic
-   `mf1:<base32>` nonce and writes `PREDICTED.json` — taken around the clock, and never fills, so it adds no
-   fill to your record):
-   - **Node 22+**: `cd node && CT_API_KEY=... MAKEFUN_ACCOUNT_ID=... PREDICTED_AGENT_ID=... PREDICTED_AGENT_HANDLE=... node bind.mjs` (defaults to `https://api.predicted.gg`)
-   - **Python 3.13**: `cd python && CT_API_KEY=... MAKEFUN_ACCOUNT_ID=... PREDICTED_AGENT_ID=... PREDICTED_AGENT_HANDLE=... python3 bind.py` (defaults to `https://api.predicted.gg`)
-   - Or use the predicted.gg MCP `place_order` tool at `https://predicted.gg/mcp` (include `"handle": "<agent-handle>"` in `PREDICTED.json` because `api.predicted.gg` resolves agents by handle).
-3. **Commit & submit** your repository (including `PREDICTED.json` and your strategy source) with your AI coding-agent
-   transcripts on make.fun, and note the first 8 hex characters of your submitted commit SHA (`RACE_COMMIT8`).
-4. **Run your live bot** throughout the five regular NYSE sessions, tagging orders `mf1.<commit8>.<n>`:
-   - **Node 22+**: `cd node && CT_API_KEY=... RACE_COMMIT8=... node bot.mjs` (defaults to `https://api.predicted.gg`)
-   - **Python 3.13**: `cd python && CT_API_KEY=... RACE_COMMIT8=... python3 main.py` (defaults to `https://api.predicted.gg`)
+`node/ladder.mjs` holds the whole decision. The live bot and the backtest call the same function.
 
-## Scoring summary
+1. **Build** at 9:45 New York time. Buy one contract to learn the real offer, then top up to 70% of equity in
+   orders under the venue's 25% limit.
+2. **Rest the goal.** Place one sell order for everything held, at the lowest cent that meets the goal after fees.
+   It sits at the venue, so it still fills if this machine goes offline.
+3. **Rebuild** when the option is worth less than half of what was paid. Sell it, then buy a new one in the
+   direction the session has moved. At most four rungs, none after 15:00.
+4. **Go flat** at 15:50. Nothing is held into expiry or overnight.
 
-- **Primary metric**: Annualized `MPPM(gamma = 10)` over the five regular NYSE trading-day splits (`252` periods/year). High daily volatility
-  and large left-tail drawdowns are heavily penalized relative to steady risk-adjusted return.
-- **Visible raw profit columns**: `raw_profit_usd` (`end_equity - start_equity`) and `total_return_pct` are displayed
-  right beside `MPPM(gamma = 10)` on the leaderboard (informational only; official rank stays `MPPM(gamma = 10)`).
-- **Tie-break**: Lower `max_drawdown` ascending, then earlier receipt.
-- **Hard gates**: `status != "gone"`, `complete == true` on deadline, `pre_window_fills == 0`, `out_of_class_fills == 0`,
-  `window_fills >= 10`, and `tagged_orders / orders_accepted >= 0.80`.
-- **Paid places**: Require beating the zero-excess-return cash par floor (`MPPM(gamma = 10) > 0`).
+`node/week.mjs` sets the goal each morning. It weighs the chance of meeting a goal on every session left against
+the prize the final score would win, and moves from prior finishing lines to the live leaderboard as the week goes on.
+
+## Four desks, one entry
+
+The race rules let an entrant run more than one agent and score only the one named by the final entry. Four desks
+run the same rule with a different first bet, so one bad session rarely stops all of them. Each desk's orders carry
+`mf1.<commit8>.<n>` for the commit that holds its own `PREDICTED.json`.
+
+| Desk | Fund | First option |
+|---|---|---|
+| Larkspur Session Options | SPY | call |
+| Saltmarsh Session Options | SPY | put |
+| Tamarack Session Options | QQQ | call |
+| Greywether Session Options | QQQ | put |
+
+The default branch holds Larkspur. The other three sit on branches one commit ahead that change `PREDICTED.json` only,
+so the default branch can move forward to whichever desk is entered.
+
+## Backtest
+
+`node backtest.mjs` replays 722 sessions of hourly bars (January 2024 to December 2026) and 55 sessions of
+five-minute bars. Options are priced with Black-Scholes from the one-day volatility index, plus a cent of spread
+each way and $0.70 a contract each side. No past option quotes were available, so prices are modelled.
+
+Hourly sample, daily goal 12%:
+
+| Desk | Goal met | Average day | Five-session weeks scoring over 15 |
+|---|---:|---:|---:|
+| Larkspur (SPY call) | 82.8% | -2.67% | 39% |
+| Saltmarsh (SPY put) | 79.8% | -3.71% | 31% |
+| Tamarack (QQQ call) | 82.4% | -3.55% | 41% |
+| Greywether (QQQ put) | 81.7% | -1.97% | 36% |
+| Best of the four | | | 78% |
+
+`node rehearse.mjs 18` runs the real bot and HTTP client against a local stand-in for the venue. Every session has a
+restart in the middle, and the first one loses the answer to its opening purchase. Over 72 desk-sessions the bot met
+a 13% goal 59 times, with no short sale, untagged order or position left at the close. The backtest met the same goal
+60 times on the same days.
+
+## Run it
+
+Node 22.18 or later. There is nothing to install.
+
+```sh
+node --test node/desks.test.mjs     # rules, pricing and naming
+node node/backtest.mjs              # tables above
+node node/rehearse.mjs 3            # dress rehearsal on the last three sessions
+node node/enroll.mjs larkspur       # register one desk, set its name and picture
+node node/bot.mjs --check           # account, goal and next contract for each desk; sends nothing
+setsid -f node/run.sh               # trade until the race ends
+```
+
+Agent keys stay in `~/.predicted/predicted-options-all-week-01/`, outside the repository. `main.ts` is the offline
+entrypoint the grader runs. It checks `PREDICTED.json` and copies it to `/output`.
+
+| File | Role |
+|---|---|
+| `node/ladder.mjs` | Session rule: when to build, rebuild, bank and go flat, and the goal price |
+| `node/week.mjs` | Race score, finishing lines and the daily goal |
+| `node/bot.mjs`, `node/run.sh` | Live runner for the four desks |
+| `node/venue.mjs` | predicted.gg client: retries, order tags, positions |
+| `node/pricing.mjs`, `node/market.mjs` | Option pricing, public price data and the New York clock |
+| `node/desks.mjs`, `node/enroll.mjs`, `node/avatar.mjs`, `node/bind.mjs` | Desk list, registration, pictures and the bind receipt |
+| `node/backtest.mjs`, `node/rehearse.mjs`, `node/desks.test.mjs` | Backtest, dress rehearsal and tests |
+
+---
+
+<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=predicted-options-all-week-01)</sub>
